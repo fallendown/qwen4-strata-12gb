@@ -1,0 +1,6 @@
+*.gguf
+*.bin
+*.log
+work/
+models/
+__pycache__/

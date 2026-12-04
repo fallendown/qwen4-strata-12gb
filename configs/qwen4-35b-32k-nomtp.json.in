@@ -1,0 +1,57 @@
+{
+ "exe": "@ROOT@/bin/strata",
+ "cwd": "@ROOT@/work",
+ "backend": "cuda",
+ "arch": "qwen4exp",
+ "tokenizer": "@ROOT@/work/pack-trunk40/tokenizer",
+ "lib_dirs": [
+  "@CUDA@/bin",
+  "@CUDA@/lib64"
+ ],
+ "model_name": "qwen4-35b-a3b",
+ "log": "@ROOT@/work/strata-qwen4-35b-nomtp.log",
+ "port": 1301,
+ "gpu": 0,
+ "parallel": 1,
+ "drafting": "auto",
+ "args": [
+  "--pack",
+  "pack-trunk40",
+  "--native",
+  "qwen4-35b-a3b-trunk40.gguf",
+  "--native-dense-gguf",
+  "qwen4-35b-a3b-trunk40.gguf",
+  "--ple-gguf",
+  "@ROOT@/models/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf",
+  "--expert-profile",
+  "expert-profile.bin",
+  "--expert-cache",
+  "auto",
+  "--ple-io",
+  "ram",
+  "--prefill",
+  "2048",
+  "--max-context",
+  "32768",
+  "--kv",
+  "int8",
+  "--kv-resident",
+  "4096",
+  "--spec",
+  "4",
+  "--vram-reserve-mib",
+  "1024"
+ ],
+ "env": {
+  "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
+  "STRATA_NO_ARENA_THP": "1"
+ },
+ "vision": {
+  "exe": "@ROOT@/bin/strata-vision",
+  "mmproj": "@ROOT@/models/mmproj-BF16.gguf",
+  "model": "@ROOT@/work/qwen4-35b-a3b-trunk40.gguf",
+  "gpu": false,
+  "max_tokens": 300,
+  "threads": 16
+ }
+}

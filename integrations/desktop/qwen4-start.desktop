@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Qwen4 Start
+Comment=Start Qwen4-35B on Strata (port 1301, 262K context)
+Exec=qwen4 start
+Icon=system-run
+Terminal=false
+Categories=Development;
+Keywords=qwen;strata;llm;model;

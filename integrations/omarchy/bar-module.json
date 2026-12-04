@@ -1,0 +1,10 @@
+{
+  "id": "qwen4",
+  "type": "command",
+  "exec": "qwen4 json",
+  "interval": 5,
+  "tooltip": "Qwen4-35B (Strata)",
+  "onClick": "qwen4 toggle",
+  "onMiddleClick": "qwen4 restart",
+  "onRightClick": "xdg-terminal-exec qwen4 log"
+}

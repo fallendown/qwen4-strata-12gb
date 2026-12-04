@@ -1,0 +1,78 @@
+#!/bin/bash
+# qwen4 — start/stop/status for Qwen4-35B-A3B on Strata (PR #7774 build), port 1301.
+# Usage: qwen4 [start|stop|restart|status|toggle|log]   (no argument = toggle)
+# Env: STRATA_QWEN4_ROOT (default ~/Strata-Qwen4), QWEN4_CONFIG (default the 262K config), QWEN4_PORT (default 1301; must match the config)
+set -u
+ROOT=${STRATA_QWEN4_ROOT:-$HOME/Strata-Qwen4}
+CONFIG=${QWEN4_CONFIG:-$ROOT/work/qwen4-35b-262k-nomtp.json}
+PORT=${QWEN4_PORT:-1301}
+LOG=$ROOT/work/server-$PORT.log
+ENGINE_LOG=$(sed -n 's/.*"log": *"\([^"]*\)".*/\1/p' "$CONFIG" | head -1)
+
+say() { echo "$1"; command -v notify-send >/dev/null && notify-send -a "Qwen4" "Qwen4 (Strata)" "$1" 2>/dev/null || true; }
+server_pid() {
+  local p
+  for p in $(pgrep -f -- "serve/server.py --engine strata --config \S*$(basename "$CONFIG")"); do
+    case "$(cat /proc/$p/comm 2>/dev/null)" in python*) echo "$p"; return ;; esac
+  done
+}
+healthy() { curl -sf -m 3 "http://127.0.0.1:$PORT/health" | grep -q '"loaded": true'; }
+
+start() {
+  if [ -n "$(server_pid)" ]; then
+    healthy && say "Already running on http://127.0.0.1:$PORT" || say "Already starting (see: qwen4 log)"
+    return 0
+  fi
+  if ss -ltn | grep -q ":$PORT "; then say "Port $PORT is in use by something else"; return 1; fi
+  if ss -ltn | grep -q ':8080 '; then
+    say "Note: another Strata model is on port 8080; both may not fit in 12 GB of VRAM"
+  fi
+  ulimit -l unlimited 2>/dev/null || true   # lets the engine lock its 10.7 GiB PLE table when allowed
+  cd "$ROOT/src/terminal" || return 1
+  # setsid: fully detach, so the server outlives whatever launched it (bar, launcher, terminal)
+  setsid nohup "$ROOT/venv/bin/python" serve/server.py --engine strata --config "$CONFIG" --port $PORT >"$LOG" 2>&1 < /dev/null &
+  say "Starting… (about 30 s)"
+  for _ in $(seq 1 120); do
+    if healthy; then say "Ready: http://127.0.0.1:$PORT/v1 (see config for context size)"; return 0; fi
+    if [ -z "$(server_pid)" ]; then say "Failed to start; last log lines:"; tail -5 "$LOG"; return 1; fi
+    sleep 2
+  done
+  say "Still not ready after 4 min (see: qwen4 log)"; return 1
+}
+
+stop() {
+  local pid; pid=$(server_pid)
+  if [ -z "$pid" ]; then say "Not running"; return 0; fi
+  kill -TERM "$pid"
+  for _ in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || { say "Stopped"; return 0; }; sleep 1; done
+  kill -KILL "$pid" 2>/dev/null; say "Stopped (forced)"
+}
+
+status() {
+  if healthy; then echo "running: http://127.0.0.1:$PORT/v1  (pid $(server_pid))"
+  elif [ -n "$(server_pid)" ]; then echo "starting (pid $(server_pid))"
+  else echo "stopped"; fi
+}
+
+# One line of Waybar-style JSON for the Omarchy bar's command module (polled every few seconds).
+bar_json() {
+  local hint='Left: start/stop · Middle: restart · Right: log'
+  if healthy; then
+    printf '{"text":"󰚩","tooltip":"Qwen4-35B running on :%s\\n%s","class":"active"}\n' "$PORT" "$hint"
+  elif [ -n "$(server_pid)" ]; then
+    printf '{"text":"󰔟","tooltip":"Qwen4-35B starting…\\n%s","class":"starting"}\n' "$hint"
+  else
+    printf '{"text":"󱚡","tooltip":"Qwen4-35B stopped\\n%s","class":"stopped"}\n' "$hint"
+  fi
+}
+
+case "${1:-toggle}" in
+  json) bar_json ;;
+  start) start ;;
+  stop) stop ;;
+  restart) stop; start ;;
+  status) status ;;
+  log) tail -n 40 -f "$LOG" "$ENGINE_LOG" ;;
+  toggle) if [ -n "$(server_pid)" ]; then stop; else start; fi ;;
+  *) echo "usage: qwen4 [start|stop|restart|status|toggle|log|json]"; exit 2 ;;
+esac

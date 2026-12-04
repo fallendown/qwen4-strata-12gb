@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Qwen4 Stop
+Comment=Stop the Qwen4-35B Strata server on port 1301
+Exec=qwen4 stop
+Icon=process-stop
+Terminal=false
+Categories=Development;
+Keywords=qwen;strata;llm;model;

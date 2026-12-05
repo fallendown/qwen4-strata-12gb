@@ -1,10 +1,10 @@
 #!/bin/bash
 # qwen4 — start/stop/status for Qwen4-35B-A3B on Strata (PR #7774 build), port 1301.
 # Usage: qwen4 [start|stop|restart|status|toggle|log]   (no argument = toggle)
-# Env: STRATA_QWEN4_ROOT (default ~/Strata-Qwen4), QWEN4_CONFIG (default the 262K config), QWEN4_PORT (default 1301; must match the config)
+# Env: STRATA_QWEN4_ROOT (default ~/Strata-Qwen4), QWEN4_CONFIG (default the 262K MTP config), QWEN4_PORT (default 1301; must match the config)
 set -u
 ROOT=${STRATA_QWEN4_ROOT:-$HOME/Strata-Qwen4}
-CONFIG=${QWEN4_CONFIG:-$ROOT/work/qwen4-35b-262k-nomtp.json}
+CONFIG=${QWEN4_CONFIG:-$ROOT/work/qwen4-35b-262k-mtp.json}
 PORT=${QWEN4_PORT:-1301}
 LOG=$ROOT/work/server-$PORT.log
 ENGINE_LOG=$(sed -n 's/.*"log": *"\([^"]*\)".*/\1/p' "$CONFIG" | head -1)

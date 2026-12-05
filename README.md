@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B on a 12 GB GPU with Strata (262K context)
 
-How to run **Qwen4-35B-A3B** (UD-Q4_K_M) with the full **262,144-token context** at about **96 tokens/s** on a 12 GB
+How to run **Qwen4-35B-A3B** (UD-Q4_K_M) with the full **262,144-token context** at about **111–121 tokens/s** on a 12 GB
 RTX 4070 SUPER. It uses the [Strata](https://github.com/Niko1221/Strata) engine from
 [PR #7774](https://github.com/Niko1221/Strata/pull/7774), which isn't merged into main yet.
 
@@ -23,16 +23,22 @@ setup for the [pi](https://pi.dev) coding agent, and a long-context retrieval te
 
 ## Results
 
-| Config | Context | Chat decode | Prefill | Notes |
-|---|---|---|---|---|
-| **No MTP, 262K** (recommended) | 262,144 | **96.8 tok/s** | ~3,900–4,050 tok/s | 70.7% expert-cache hit in agent use |
-| No MTP, 128K | 131,072 | 92.9 tok/s | ~3,900 tok/s | |
-| No MTP, 32K | 32,768 | 96.7 tok/s | ~3,980–4,060 tok/s | |
-| With MTP, 32K | 32,768 | 69.0 tok/s | | only 19.5% draft acceptance |
+All rows from Strata's `tools/strata_bench.py --runs 2` (medians):
 
-On 12 GB, **MTP (multi-token prediction) makes things slower**. The draft model takes VRAM away from the expert cache,
-and too few drafts are accepted to make up for it. Use the no-MTP configs. Context length barely changes speed
-because KV beyond the first 4,096 tokens streams from pinned RAM (`--kv-resident 4096`).
+| Config | Context | Chat decode | Agent decode | 4K / 16K prefill | Draft acceptance |
+|---|---|---|---|---|---|
+| **MTP + `--spec-min-p 0.5`, 262K** (recommended) | 262,144 | **111.2 tok/s** | **121.4 tok/s** | 3,828 / 3,941 tok/s | 69.2% |
+| No MTP, 262K | 262,144 | 96.8 tok/s | 97.3 tok/s | 3,915 / 4,048 tok/s | — |
+| No MTP, 128K | 131,072 | 92.9 tok/s | | ~3,900 tok/s | — |
+| No MTP, 32K | 32,768 | 96.7 tok/s | | ~3,980 / 4,060 tok/s | — |
+| MTP **without** `--spec-min-p`, 32K | 32,768 | 69.0 tok/s | 74.6 tok/s | 3,613 / 3,714 tok/s | 19.5% |
+
+**MTP (multi-token prediction) needs `--spec-min-p 0.5` on 12 GB.** Without it, the draft layer keeps guessing past
+the point where it's confident, only about 1 in 5 drafts is accepted, and decode drops 30% below no-MTP. With it,
+acceptance rises to 69% and decode beats no-MTP by +15% (chat) and +25% (agent turns), for a 2–3% cost in prefill.
+The draft layer uses about 2 GB of VRAM. Thanks to the RTX 3060 report in the PR #7774 thread for pointing at this
+flag. Context length barely changes speed because KV beyond the first 4,096 tokens streams from pinned RAM
+(`--kv-resident 4096`).
 
 **Long-context retrieval:** a single fact hidden in the middle of the prompt was found correctly at 119K tokens and
 again at 248K tokens (`scripts/needle.py`).
@@ -45,8 +51,9 @@ memory is free to reuse, and it's why a restart takes about 14 s instead of abou
 
 1. **`make_profile.py --n-layer 40`**. The default is 48 layers, but the trunk has 40. The profile must be
    40×256 (81,944 bytes).
-2. **Keep `--spec 4` even without MTP.** A native pack refuses to start without it (`native pack needs --spec T>=2`).
-   For no-MTP, drop only `--mtp mtp/rt`.
+2. **Use MTP with `--spec 4 --spec-min-p 0.5`.** Without `--spec-min-p`, MTP is slower than no MTP on 12 GB. If you
+   run without MTP, keep `--spec 4` anyway: a native pack refuses to start without it
+   (`native pack needs --spec T>=2`).
 3. **`--vram-reserve-mib 1024`, `--kv int8 --kv-resident 4096`, `--expert-cache auto`, `--ple-io ram`.** These let
    the expert cache take whatever VRAM is left and stream the rest of the KV from RAM.
 4. **Build for your own GPU**, for example `-DCMAKE_CUDA_ARCHITECTURES=89` for RTX 40-series.
@@ -89,7 +96,7 @@ The files come from [`unsloth/Qwen4-35B-A3B-GGUF`](https://huggingface.co/unslot
 |---|---|
 | `UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf` | 23,664,328,800 |
 | `UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf` | 11,520,258,240 |
-| `MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf` (only for the MTP config) | 2,006,805,984 |
+| `MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf` (MTP drafter, used by the recommended config) | 2,006,805,984 |
 | `mmproj-BF16.gguf` (vision) | 902,822,144 |
 
 ```bash
@@ -132,7 +139,7 @@ $PY terminal/tools/qwen4_split_gguf.py --gguf ../models/UD-Q4_K_M/Qwen4-35B-A3B-
     --out ../work/qwen4-35b-a3b-trunk40.gguf
 $PY terminal/tools/iq_pack.py --gguf ../work/qwen4-35b-a3b-trunk40.gguf --out ../work/pack-trunk40 --compat-bf16
 $PY terminal/tools/make_profile.py --no-base --n-layer 40 --n-expert 256 --out ../work/expert-profile.bin
-# only for the MTP config:
+# MTP drafter (used by the recommended config):
 $PY terminal/tools/mtp_qwen4_rt.py --gguf ../models/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf --out ../work/mtp/rt
 ```
 
@@ -143,7 +150,7 @@ bytes (40 layers × 256 experts).
 
 ```bash
 cd /path/to/this/repo
-CUDA_HOME=/opt/cuda scripts/make-configs.sh       # writes the 4 configs into $STRATA_QWEN4_ROOT/work/
+CUDA_HOME=/opt/cuda scripts/make-configs.sh       # writes the 5 configs into $STRATA_QWEN4_ROOT/work/
 install -m 755 scripts/qwen4 ~/.local/bin/qwen4
 echo 'export STRATA_QWEN4_ROOT=~/Strata-Qwen4' >> ~/.bashrc   # only if you didn't use the default
 qwen4 start
@@ -157,7 +164,8 @@ qwen4 start
 | `qwen4 log` | Follow the server and engine logs |
 | `qwen4 json` | One line of Waybar-style JSON for a status bar |
 
-To use another config, set `QWEN4_CONFIG=$STRATA_QWEN4_ROOT/work/qwen4-35b-128k-nomtp.json`. The server provides an
+`qwen4` uses `qwen4-35b-262k-mtp.json` by default. To use another config, set for example
+`QWEN4_CONFIG=$STRATA_QWEN4_ROOT/work/qwen4-35b-262k-nomtp.json`. The server provides an
 OpenAI-compatible API at `http://127.0.0.1:1301/v1` (model id `qwen4-35b-a3b`, text and images).
 
 Test it:

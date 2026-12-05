@@ -32,6 +32,7 @@ start() {
   # setsid: fully detach, so the server outlives whatever launched it (bar, launcher, terminal)
   setsid nohup "$ROOT/venv/bin/python" serve/server.py --engine strata --config "$CONFIG" --port $PORT >"$LOG" 2>&1 < /dev/null &
   say "Starting… (about 30 s)"
+  sleep 2   # let setsid/nohup exec into python before server_pid looks for it
   for _ in $(seq 1 120); do
     if healthy; then say "Ready: http://127.0.0.1:$PORT/v1 (see config for context size)"; return 0; fi
     if [ -z "$(server_pid)" ]; then say "Failed to start; last log lines:"; tail -5 "$LOG"; return 1; fi

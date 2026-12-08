@@ -21,9 +21,16 @@ setup for the [pi](https://pi.dev) coding agent, and a long-context retrieval te
 | Strata | PR #7774 at `ac85058cad203cbd5aa2ea726fe2156a162eb0ef` |
 | Disk | about 75 GB: 38 GB of downloads plus 37 GB of converted files |
 
+> **Update 2026-12-08: Qwen released new MTP heads.** On 2026-12-07 Qwen retrained the multi-token prediction
+> heads of Qwen4-35B-A3B, and Unsloth replaced the files in `MTP/` (same names and sizes, new contents). Answers
+> don't change, only how often the heads guess right. If you downloaded `mtp-Qwen4-35B-A3B-Q8_0.gguf` before
+> 2026-12-07, download it again and re-run the MTP line of [step 5](#5-convert). The numbers below are still from
+> the old heads; I haven't re-measured the 4070 SUPER. On an RX 7900 XTX the new heads gave +10–14% decode
+> ([results](#rx-7900-xtx-new-mtp-heads-2026-12-08)).
+
 ## Results
 
-All rows from Strata's `tools/strata_bench.py --runs 2` (medians):
+All rows from Strata's `tools/strata_bench.py --runs 2` (medians), with the MTP heads from before 2026-12-07:
 
 | Config | Context | Chat decode | Agent decode | 4K / 16K prefill | Draft acceptance |
 |---|---|---|---|---|---|
@@ -46,6 +53,27 @@ again at 248K tokens (`scripts/needle.py`).
 **Memory while running:** about 11 GB of VRAM. Experts are memory-mapped from RAM, plus a 10.7 GB PLE table and the
 KV cache. After the server stops, the model files stay in Linux's page cache, which shows up as "cached" RAM. That
 memory is free to reuse, and it's why a restart takes about 14 s instead of about 30 s.
+
+### RX 7900 XTX: new MTP heads (2026-12-08)
+
+The same recipe ported to an AMD card, using the released Strata instead of the PR build: RX 7900 XTX 24 GB
+(gfx1100), same Ryzen 7 7700 and 64 GB RAM, Omarchy, UD-Q4_K_XL, 262K context, MTP with `--spec 3
+--spec-min-p 0.5`. Strata picks the rest itself on AMD (`--kv int8 --kv-resident 32768`, about 14 GB of expert
+cache). Old heads on Strata 0.2.28, new heads on 0.2.29 after `strata drafting refresh`. The engine
+(`linux-x86_64-hip-rx7900` 0.1.75.1) and its arguments were identical in both runs; only the heads and Strata's
+control layer changed.
+
+| Test | Old heads | New heads | Change |
+|---|---|---|---|
+| Prose, 3 runs ([`scripts/qwen4-bench.py`](scripts/qwen4-bench.py)) | 95.4 tok/s | **108.7 tok/s** | **+14%** |
+| Code, 3 runs | 127.7 tok/s | **131.4 tok/s** | +3% |
+| Short chat, `strata_bench.py --runs 2` | 100.0 tok/s | **110.2 tok/s** | +10% |
+| Agent turns, `strata_bench.py --runs 2` | 123.8 tok/s | 185.6 tok/s | too noisy to count |
+
+The prose runs are tight (108–109 tok/s with the new heads), and +14% matches Strata's own figure for an RX 7900 XT
+(+13%). Code was already easy to predict, so it gains least. The agent medians swing with one slow session in a run
+(ranges 84–190 and 102–189), so don't read that row as a gain. Full reports:
+[`results/2026-12-08-rx7900xtx-mtp-heads/`](results/2026-12-08-rx7900xtx-mtp-heads/).
 
 ## What's different from the 24 GB guide
 
@@ -111,6 +139,11 @@ bash $P $B/mmproj-BF16.gguf mmproj-BF16.gguf 902822144 4
 
 Plain `hf download unsloth/Qwen4-35B-A3B-GGUF ...` works too if it doesn't stall for you. To check a file, compare
 `sha256sum <file>` with the `x-linked-etag` header from `curl -sI <url>`.
+
+The MTP file was replaced on 2026-12-07 with Qwen's new heads, at the same size, so only the checksum tells them
+apart. The new `MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf` has sha256
+`09ee7bbed8eb6e8108c4d5eadbfb34f24e899a74ebae65a6675e7b0d660d7cf6`. If yours differs, delete it, download it again
+and re-run the MTP line of step 5.
 
 ### 4. Build the engine and the vision reader
 
